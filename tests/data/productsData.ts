@@ -1,0 +1,17 @@
+export const productsPath = {
+    valorUnico: '/673',
+    assinatura: '/35403',
+    valorUnicoComOrderBumpUnico: '/673',
+    valorUnicoComOrderBumpAssinatura: '/35402?b_id_1=35403',
+    assinaturaComOrderBumpAssinatura: '/35403?b_id_1=876',
+    assinaturaComOrderBumpUnico: '/35403?b_id_1=35402',
+    valorUnicoEvento: '/35359',
+    valorUnicoCoSeller: '/691',
+    assinaturaCoSeller: '/692',
+    valorUnicoAfiliado: '/673/?a_id=278',
+    assinaturaAfiliado: '/672/?a_id=278',
+    valorUnicoSemEndereco: '/694',
+    assinaturaSemEndereco: '/693',
+    valorUnicoCupom: '/1207/offer/O9BXMD',
+    assinaturaCupom: '/35443',
+}
