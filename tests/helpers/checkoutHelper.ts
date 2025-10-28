@@ -2,6 +2,7 @@ import type { Locator, Page } from '@playwright/test';
 import { UIActions } from './interactionHelper';
 import type { ClientData } from '../factories/clientFactory';
 import type { CreditCard } from '../data/billingData';
+import { createLogger } from './logger';
 
 export type PaymentMethods = 'card' | 'twoCards' | 'boleto' | 'pix' | 'paypal';
 
@@ -66,8 +67,9 @@ export class Checkout {
     private readonly divCheckOrderBump: Locator;
     private readonly buttonBuyNow: Locator;
     private readonly paragraphSaleIdAfterSale: Locator;
+    private readonly logger = createLogger('Checkout');
 
-    constructor(private page: Page) {  
+    constructor(private page: Page) {
         this.uiActions = new UIActions(page);
 
         // Pré-checkout
@@ -131,21 +133,26 @@ export class Checkout {
     }
 
     public async navigateToProductCheckout(productPath: string) {
+        this.logger.info(`Navigating to product checkout: ${productPath}`);
         await this.page.goto(`${productPath}`);
+        await this.page.waitForLoadState('domcontentloaded');
     }
 
     public async fillEventPreCheckout() {
         try {
+            this.logger.info('Attempting to fill pre-checkout event flow.');
             await this.iconAddTicket.first().waitFor({ state: 'visible', timeout: 5000 });
         } catch (error) {
+            this.logger.error('Pré-checkout sem ingresso disponível.', error);
             throw new Error('[E007] O produto não possui nenhuma opção de ingresso disponível no pré-checkout.');
-        }        
+        }
 
         await this.iconAddTicket.first().click();
         await this.buttonBuyOnPreCheckout.click();
     }
 
     public async fillPersonalData(client: ClientData) {
+        this.logger.info('Preenchendo dados pessoais no checkout.');
         await this.uiActions.fillInput([
             {objectSelector: this.inputName, text: client.name},
             {objectSelector: this.inputEmail, text: client.email},
@@ -155,12 +162,16 @@ export class Checkout {
     }
 
     public async fillAddress(client: ClientData) {
-        if (!await this.inputCep.isVisible()) {
+        this.logger.info('Preenchendo endereço de cobrança.');
+        try {
+            await this.uiActions.waitElementBeVisible(this.inputCep, 5000);
+        } catch (error) {
+            this.logger.error('Campos de endereço indisponíveis.', error);
             throw new Error('[E001] Os campos de endereço não estão visiveis ou o produto configurado não possui endereço configurado.');
-        };
+        }
 
         await this.uiActions.fillInput(this.inputCep, client.endereco.cep);
-        await this.page.waitForTimeout(1000);
+        await this.page.waitForTimeout(500);
 
         await this.uiActions.fillInput([
             {objectSelector: this.inputStreet, text: client.endereco.logradouro},
@@ -173,7 +184,9 @@ export class Checkout {
     }
 
     public async addCoupon(couponName: string) {
+        this.logger.info(`Aplicando cupom ${couponName} no checkout.`);
         if (!await this.spanAddCoupon.isVisible()) {
+            this.logger.warn('Cupom indisponível para o produto.');
             throw new Error('[E008] O produto não possui opção de cupom.');
         };
 
@@ -184,14 +197,17 @@ export class Checkout {
         const spanCouponAplliedName = this.page.locator(`span:has-text("${couponName}")`);
 
         try {
-        await this.uiActions.waitElementBeVisible(spanCouponAplliedName);
+            await this.uiActions.waitElementBeVisible(spanCouponAplliedName);
         } catch (error) {
-        throw new Error(`[E009] O cupom "${couponName}" não foi aplicado corretamente ou não está visível na tela.`);
+            this.logger.error('Falha ao validar aplicação de cupom.', error);
+            throw new Error(`[E009] O cupom "${couponName}" não foi aplicado corretamente ou não está visível na tela.`);
         }
     }
 
     public async addOrderBump() {
+        this.logger.info('Adicionando order bump ao pedido.');
         if (!await this.divCheckOrderBump.first().isVisible()) {
+            this.logger.warn('Order bump não disponível para o produto.');
             throw new Error('[E006] O produto não possui um order bump disponivel.');
         };
         await this.divCheckOrderBump.first().click();
@@ -200,12 +216,14 @@ export class Checkout {
     private async validarElementosVisiveis(elementosComErro: { element: any, errorMessage: string }[]) {
         for (const { element, errorMessage } of elementosComErro) {
             if (!await element.isVisible()) {
+                this.logger.warn(`Validação de elemento falhou: ${errorMessage}`);
                 throw new Error(errorMessage);
             }
         }
     }
 
     public async selectPaymentMethod(selectedMethod: PaymentMethods) {
+        this.logger.info(`Selecionando método de pagamento: ${selectedMethod}`);
         switch (selectedMethod) {
             case 'card':
                 await this.validarElementosVisiveis([
@@ -250,6 +268,7 @@ export class Checkout {
     }
 
     public async fillOneCreditCard(creditCardData: CreditCard, inInstallments: boolean) {
+        this.logger.info(`Preenchendo dados do primeiro cartão. Parcelado: ${inInstallments}`);
         await this.uiActions.fillInput([
             {objectSelector: this.inputCardNumber, text: creditCardData.cardNumber},
             {objectSelector: this.inputCardHolderName, text: creditCardData.cardHolderName},
@@ -261,13 +280,16 @@ export class Checkout {
         ]);
 
         if(!inInstallments && await this.selectCardInstallments.isVisible()) {
+            this.logger.info('Selecionando pagamento à vista quando há campo de parcelas.');
             await this.uiActions.selectOption(this.selectCardInstallments, '1');
         } else if (inInstallments && !await this.selectCardInstallments.isVisible()) {
+            this.logger.error('Checkout sem campo de parcelas quando esperado.');
             throw new Error('[E003] O campo de parcelas do cartão não está presente no checkout desse produto.');
         }
     }
 
     public async fillSecondCreditCard(creditCardData: CreditCard) {
+        this.logger.info('Preenchendo dados do segundo cartão.');
         await this.uiActions.fillInput([
             {objectSelector: this.inputSecondCardNumber, text: creditCardData.cardNumber},
             {objectSelector: this.inputSecondCardHolderName, text: creditCardData.cardHolderName},
@@ -281,9 +303,11 @@ export class Checkout {
 
     public async buyProduct() {
         try {
+            this.logger.info('Tentando finalizar a compra.');
             await this.buttonBuyNow.click();
             await this.paragraphSaleIdAfterSale.first().waitFor({ state: 'visible', timeout: 60000 });
         } catch (error) {
+            this.logger.error('Falha ao finalizar a compra.', error);
             throw new Error(`[E013] Falha ao tentar finalizar a compra. Verifique se o botão "Comprar agora" está visível e se a venda foi concluída corretamente. Detalhes: ${error}`);
         }
     }
